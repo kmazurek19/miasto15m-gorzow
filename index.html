@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/L.Control.Locate.min.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title></title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/L.Control.Locate.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="data/Miasto15mgranice_gorzow_wielkopolski_1.js"></script>
+        <script src="data/Miasto15msiatka_analiza_15m_2.js"></script>
+        <script src="data/siatka_analiza_15m_post_inwestycja_3.js"></script>
+        <script src="data/Miasto15mpustynie_uslugowe_kde_4.js"></script>
+        <script src="data/Miasto_15mdzielnice_5.js"></script>
+        <script src="data/Miasto15mizochrony_zdrowie_6.js"></script>
+        <script src="data/proponowane_nowe_poi_7.js"></script>
+        <script src="data/POI_skonsolidowane_8.js"></script>
+        <script>
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        }).fitBounds([[52.67282994028442,15.070391965362694],[52.78624257607761,15.369197647278249]]);
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    var img = popup._contentNode.querySelector('td img');
+                    if (img) {
+                        // If already loaded (cache), update immediately
+                        if (img.complete && img.naturalHeight > 0) {
+                            popup.update();
+                        } else {
+                            img.addEventListener('load', function() {
+                                popup.update();
+                            });
+                            img.addEventListener('error', function() {
+                                popup.update();
+                            });
+                        }
+                    }
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        L.control.locate({locateOptions: {maxZoom: 19}}).addTo(map);
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+        }
+        map.createPane('pane_OSMStandard_0');
+        map.getPane('pane_OSMStandard_0').style.zIndex = 400;
+        var layer_OSMStandard_0 = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            pane: 'pane_OSMStandard_0',
+            opacity: 1.0,
+            attribution: '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors, CC-BY-SA</a>',
+            minZoom: 1,
+            maxZoom: 28,
+            minNativeZoom: 0,
+            maxNativeZoom: 19
+        });
+        layer_OSMStandard_0;
+        map.addLayer(layer_OSMStandard_0);
+        function pop_Miasto15mgranice_gorzow_wielkopolski_1(feature, layer) {
+            var popupContent = '<table>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Miasto15mgranice_gorzow_wielkopolski_1_0() {
+            return {
+                pane: 'pane_Miasto15mgranice_gorzow_wielkopolski_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 3.0, 
+                fillOpacity: 0,
+                interactive: true,
+            }
+        }
+        map.createPane('pane_Miasto15mgranice_gorzow_wielkopolski_1');
+        map.getPane('pane_Miasto15mgranice_gorzow_wielkopolski_1').style.zIndex = 401;
+        map.getPane('pane_Miasto15mgranice_gorzow_wielkopolski_1').style['mix-blend-mode'] = 'normal';
+        var layer_Miasto15mgranice_gorzow_wielkopolski_1 = new L.geoJson(json_Miasto15mgranice_gorzow_wielkopolski_1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Miasto15mgranice_gorzow_wielkopolski_1',
+            layerName: 'layer_Miasto15mgranice_gorzow_wielkopolski_1',
+            pane: 'pane_Miasto15mgranice_gorzow_wielkopolski_1',
+            onEachFeature: pop_Miasto15mgranice_gorzow_wielkopolski_1,
+            style: style_Miasto15mgranice_gorzow_wielkopolski_1_0,
+        });
+        bounds_group.addLayer(layer_Miasto15mgranice_gorzow_wielkopolski_1);
+        map.addLayer(layer_Miasto15mgranice_gorzow_wielkopolski_1);
+        function pop_Miasto15msiatka_analiza_15m_2(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">index_15m</th>\
+                        <td>' + (feature.properties['index_15m'] !== null ? autolinker.link(String(feature.properties['index_15m']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">suma_poi</th>\
+                        <td>' + (feature.properties['suma_poi'] !== null ? autolinker.link(String(feature.properties['suma_poi']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Dzielnica</th>\
+                        <td>' + (feature.properties['Dzielnica'] !== null ? autolinker.link(String(feature.properties['Dzielnica']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Miasto15msiatka_analiza_15m_2_0(feature) {
+            if (feature.properties['index_15m'] >= 0.000000 && feature.properties['index_15m'] <= 20.010000 ) {
+                return {
+                pane: 'pane_Miasto15msiatka_analiza_15m_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.305)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(215,25,28,0.305)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['index_15m'] >= 20.010000 && feature.properties['index_15m'] <= 40.010000 ) {
+                return {
+                pane: 'pane_Miasto15msiatka_analiza_15m_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.305)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(253,174,97,0.305)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['index_15m'] >= 40.010000 && feature.properties['index_15m'] <= 60.010000 ) {
+                return {
+                pane: 'pane_Miasto15msiatka_analiza_15m_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.305)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,255,192,0.305)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['index_15m'] >= 60.010000 && feature.properties['index_15m'] <= 80.010000 ) {
+                return {
+                pane: 'pane_Miasto15msiatka_analiza_15m_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.305)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(166,217,106,0.305)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['index_15m'] >= 80.010000 && feature.properties['index_15m'] <= 100.000000 ) {
+                return {
+                pane: 'pane_Miasto15msiatka_analiza_15m_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.305)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(26,150,65,0.305)',
+                interactive: true,
+            }
+            }
+        }
+        map.createPane('pane_Miasto15msiatka_analiza_15m_2');
+        map.getPane('pane_Miasto15msiatka_analiza_15m_2').style.zIndex = 402;
+        map.getPane('pane_Miasto15msiatka_analiza_15m_2').style['mix-blend-mode'] = 'normal';
+        var layer_Miasto15msiatka_analiza_15m_2 = new L.geoJson(json_Miasto15msiatka_analiza_15m_2, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Miasto15msiatka_analiza_15m_2',
+            layerName: 'layer_Miasto15msiatka_analiza_15m_2',
+            pane: 'pane_Miasto15msiatka_analiza_15m_2',
+            onEachFeature: pop_Miasto15msiatka_analiza_15m_2,
+            style: style_Miasto15msiatka_analiza_15m_2_0,
+        });
+        bounds_group.addLayer(layer_Miasto15msiatka_analiza_15m_2);
+        map.addLayer(layer_Miasto15msiatka_analiza_15m_2);
+        function pop_siatka_analiza_15m_post_inwestycja_3(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">index_15m</th>\
+                        <td>' + (feature.properties['index_15m'] !== null ? autolinker.link(String(feature.properties['index_15m']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">delta_index_15m</th>\
+                        <td>' + (feature.properties['delta_index_15m'] !== null ? autolinker.link(String(feature.properties['delta_index_15m']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_siatka_analiza_15m_post_inwestycja_3_0(feature) {
+            if (feature.properties['delta_index_15m'] >= -28.000000 && feature.properties['delta_index_15m'] <= 0.000000 ) {
+                return {
+                pane: 'pane_siatka_analiza_15m_post_inwestycja_3',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.561)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(215,25,28,0.561)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['delta_index_15m'] >= 0.000000 && feature.properties['delta_index_15m'] <= 0.000000 ) {
+                return {
+                pane: 'pane_siatka_analiza_15m_post_inwestycja_3',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.561)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,255,254,0.561)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['delta_index_15m'] >= 0.000000 && feature.properties['delta_index_15m'] <= 28.000000 ) {
+                return {
+                pane: 'pane_siatka_analiza_15m_post_inwestycja_3',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.561)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(26,150,65,0.561)',
+                interactive: true,
+            }
+            }
+        }
+        map.createPane('pane_siatka_analiza_15m_post_inwestycja_3');
+        map.getPane('pane_siatka_analiza_15m_post_inwestycja_3').style.zIndex = 403;
+        map.getPane('pane_siatka_analiza_15m_post_inwestycja_3').style['mix-blend-mode'] = 'normal';
+        var layer_siatka_analiza_15m_post_inwestycja_3 = new L.geoJson(json_siatka_analiza_15m_post_inwestycja_3, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_siatka_analiza_15m_post_inwestycja_3',
+            layerName: 'layer_siatka_analiza_15m_post_inwestycja_3',
+            pane: 'pane_siatka_analiza_15m_post_inwestycja_3',
+            onEachFeature: pop_siatka_analiza_15m_post_inwestycja_3,
+            style: style_siatka_analiza_15m_post_inwestycja_3_0,
+        });
+        bounds_group.addLayer(layer_siatka_analiza_15m_post_inwestycja_3);
+        map.addLayer(layer_siatka_analiza_15m_post_inwestycja_3);
+        function pop_Miasto15mpustynie_uslugowe_kde_4(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">DN</th>\
+                        <td>' + (feature.properties['DN'] !== null ? autolinker.link(String(feature.properties['DN']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Miasto15mpustynie_uslugowe_kde_4_0() {
+            return {
+                pane: 'pane_Miasto15mpustynie_uslugowe_kde_4',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(145,82,45,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_Miasto15mpustynie_uslugowe_kde_4');
+        map.getPane('pane_Miasto15mpustynie_uslugowe_kde_4').style.zIndex = 404;
+        map.getPane('pane_Miasto15mpustynie_uslugowe_kde_4').style['mix-blend-mode'] = 'normal';
+        var layer_Miasto15mpustynie_uslugowe_kde_4 = new L.geoJson(json_Miasto15mpustynie_uslugowe_kde_4, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Miasto15mpustynie_uslugowe_kde_4',
+            layerName: 'layer_Miasto15mpustynie_uslugowe_kde_4',
+            pane: 'pane_Miasto15mpustynie_uslugowe_kde_4',
+            onEachFeature: pop_Miasto15mpustynie_uslugowe_kde_4,
+            style: style_Miasto15mpustynie_uslugowe_kde_4_0,
+        });
+        bounds_group.addLayer(layer_Miasto15mpustynie_uslugowe_kde_4);
+        map.addLayer(layer_Miasto15mpustynie_uslugowe_kde_4);
+        function pop_Miasto_15mdzielnice_5(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">name</th>\
+                        <td>' + (feature.properties['name'] !== null ? autolinker.link(String(feature.properties['name']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Miasto_15mdzielnice_5_0() {
+            return {
+                pane: 'pane_Miasto_15mdzielnice_5',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(125,139,143,0.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_Miasto_15mdzielnice_5');
+        map.getPane('pane_Miasto_15mdzielnice_5').style.zIndex = 405;
+        map.getPane('pane_Miasto_15mdzielnice_5').style['mix-blend-mode'] = 'normal';
+        var layer_Miasto_15mdzielnice_5 = new L.geoJson(json_Miasto_15mdzielnice_5, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Miasto_15mdzielnice_5',
+            layerName: 'layer_Miasto_15mdzielnice_5',
+            pane: 'pane_Miasto_15mdzielnice_5',
+            onEachFeature: pop_Miasto_15mdzielnice_5,
+            style: style_Miasto_15mdzielnice_5_0,
+        });
+        bounds_group.addLayer(layer_Miasto_15mdzielnice_5);
+        map.addLayer(layer_Miasto_15mdzielnice_5);
+        function pop_Miasto15mizochrony_zdrowie_6(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['fid'] !== null ? autolinker.link(String(feature.properties['fid']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['id'] !== null ? autolinker.link(String(feature.properties['id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">cost_level</th>\
+                        <td>' + (feature.properties['cost_level'] !== null ? autolinker.link(String(feature.properties['cost_level']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Miasto15mizochrony_zdrowie_6_0() {
+            return {
+                pane: 'pane_Miasto15mizochrony_zdrowie_6',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(27,242,11,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_Miasto15mizochrony_zdrowie_6');
+        map.getPane('pane_Miasto15mizochrony_zdrowie_6').style.zIndex = 406;
+        map.getPane('pane_Miasto15mizochrony_zdrowie_6').style['mix-blend-mode'] = 'normal';
+        var layer_Miasto15mizochrony_zdrowie_6 = new L.geoJson(json_Miasto15mizochrony_zdrowie_6, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Miasto15mizochrony_zdrowie_6',
+            layerName: 'layer_Miasto15mizochrony_zdrowie_6',
+            pane: 'pane_Miasto15mizochrony_zdrowie_6',
+            onEachFeature: pop_Miasto15mizochrony_zdrowie_6,
+            style: style_Miasto15mizochrony_zdrowie_6_0,
+        });
+        bounds_group.addLayer(layer_Miasto15mizochrony_zdrowie_6);
+        map.addLayer(layer_Miasto15mizochrony_zdrowie_6);
+        function pop_proponowane_nowe_poi_7(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">CLUSTER_ID</th>\
+                        <td>' + (feature.properties['CLUSTER_ID'] !== null ? autolinker.link(String(feature.properties['CLUSTER_ID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Geo_X</th>\
+                        <td>' + (feature.properties['Geo_X'] !== null ? autolinker.link(String(feature.properties['Geo_X']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">Geo_Y</th>\
+                        <td>' + (feature.properties['Geo_Y'] !== null ? autolinker.link(String(feature.properties['Geo_Y']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_proponowane_nowe_poi_7_0() {
+            return {
+                pane: 'pane_proponowane_nowe_poi_7',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(232,113,141,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_proponowane_nowe_poi_7');
+        map.getPane('pane_proponowane_nowe_poi_7').style.zIndex = 407;
+        map.getPane('pane_proponowane_nowe_poi_7').style['mix-blend-mode'] = 'normal';
+        var layer_proponowane_nowe_poi_7 = new L.geoJson(json_proponowane_nowe_poi_7, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_proponowane_nowe_poi_7',
+            layerName: 'layer_proponowane_nowe_poi_7',
+            pane: 'pane_proponowane_nowe_poi_7',
+            onEachFeature: pop_proponowane_nowe_poi_7,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_proponowane_nowe_poi_7_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_proponowane_nowe_poi_7);
+        map.addLayer(layer_proponowane_nowe_poi_7);
+        function pop_POI_skonsolidowane_8(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">name</th>\
+                        <td>' + (feature.properties['name'] !== null ? autolinker.link(String(feature.properties['name']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">kategoria</th>\
+                        <td>' + (feature.properties['kategoria'] !== null ? autolinker.link(String(feature.properties['kategoria']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_POI_skonsolidowane_8_0() {
+            return {
+                pane: 'pane_POI_skonsolidowane_8',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(114,155,111,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_POI_skonsolidowane_8');
+        map.getPane('pane_POI_skonsolidowane_8').style.zIndex = 408;
+        map.getPane('pane_POI_skonsolidowane_8').style['mix-blend-mode'] = 'normal';
+        var layer_POI_skonsolidowane_8 = new L.geoJson(json_POI_skonsolidowane_8, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_POI_skonsolidowane_8',
+            layerName: 'layer_POI_skonsolidowane_8',
+            pane: 'pane_POI_skonsolidowane_8',
+            onEachFeature: pop_POI_skonsolidowane_8,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_POI_skonsolidowane_8_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_POI_skonsolidowane_8);
+        map.addLayer(layer_POI_skonsolidowane_8);
+        var overlaysTree = [
+            {label: '<img src="legend/POI_skonsolidowane_8.png" /> POI_skonsolidowane', layer: layer_POI_skonsolidowane_8},
+            {label: '<img src="legend/proponowane_nowe_poi_7.png" /> proponowane_nowe_poi', layer: layer_proponowane_nowe_poi_7},
+            {label: '<img src="legend/Miasto15mizochrony_zdrowie_6.png" /> Miasto15m — izochrony_zdrowie', layer: layer_Miasto15mizochrony_zdrowie_6},
+            {label: '<img src="legend/Miasto_15mdzielnice_5.png" /> Miasto_15m- dzielnice', layer: layer_Miasto_15mdzielnice_5},
+            {label: '<img src="legend/Miasto15mpustynie_uslugowe_kde_4.png" /> Miasto15m — pustynie_uslugowe_kde', layer: layer_Miasto15mpustynie_uslugowe_kde_4},
+            {label: 'siatka_analiza_15m_post_inwestycja<br /><table><tr><td style="text-align: center;"><img src="legend/siatka_analiza_15m_post_inwestycja_3_ujemne0.png" /></td><td>ujemne</td></tr><tr><td style="text-align: center;"><img src="legend/siatka_analiza_15m_post_inwestycja_3_01.png" /></td><td>0</td></tr><tr><td style="text-align: center;"><img src="legend/siatka_analiza_15m_post_inwestycja_3_dodatnie2.png" /></td><td>dodatnie</td></tr></table>', layer: layer_siatka_analiza_15m_post_inwestycja_3},
+            {label: 'Miasto15m — siatka_analiza_15m<br /><table><tr><td style="text-align: center;"><img src="legend/Miasto15msiatka_analiza_15m_2_Krytycznieniskadostępność0.png" /></td><td>Krytycznie niska dostępność</td></tr><tr><td style="text-align: center;"><img src="legend/Miasto15msiatka_analiza_15m_2_Niskadostępność1.png" /></td><td>Niska dostępność</td></tr><tr><td style="text-align: center;"><img src="legend/Miasto15msiatka_analiza_15m_2_Średniadostępność2.png" /></td><td>Średnia dostępność</td></tr><tr><td style="text-align: center;"><img src="legend/Miasto15msiatka_analiza_15m_2_Wysokadostępność3.png" /></td><td>Wysoka dostępność</td></tr><tr><td style="text-align: center;"><img src="legend/Miasto15msiatka_analiza_15m_2_Wzorcowemiasto15minutowe4.png" /></td><td>Wzorcowe miasto 15-minutowe</td></tr></table>', layer: layer_Miasto15msiatka_analiza_15m_2},
+            {label: '<img src="legend/Miasto15mgranice_gorzow_wielkopolski_1.png" /> Miasto15m — granice_gorzow_wielkopolski', layer: layer_Miasto15mgranice_gorzow_wielkopolski_1},
+            {label: "OSM Standard", layer: layer_OSMStandard_0},]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: false, 
+        });
+        lay.addTo(map);
+		document.addEventListener("DOMContentLoaded", function() {
+            // set new Layers List height which considers toggle icon
+            function newLayersListHeight() {
+                var layerScrollbarElement = document.querySelector('.leaflet-control-layers-scrollbar');
+                if (layerScrollbarElement) {
+                    var layersListElement = document.querySelector('.leaflet-control-layers-list');
+                    var originalHeight = layersListElement.style.height 
+                        || window.getComputedStyle(layersListElement).height;
+                    var newHeight = parseFloat(originalHeight) - 50;
+                    layersListElement.style.height = newHeight + 'px';
+                }
+            }
+            var isLayersListExpanded = true;
+            var controlLayersElement = document.querySelector('.leaflet-control-layers');
+            var toggleLayerControl = document.querySelector('.leaflet-control-layers-toggle');
+            // toggle Collapsed/Expanded and apply new Layers List height
+            toggleLayerControl.addEventListener('click', function() {
+                if (isLayersListExpanded) {
+                    controlLayersElement.classList.remove('leaflet-control-layers-expanded');
+                } else {
+                    controlLayersElement.classList.add('leaflet-control-layers-expanded');
+                }
+                isLayersListExpanded = !isLayersListExpanded;
+                newLayersListHeight()
+            });	
+			// apply new Layers List height if toggle layerstree
+			if (controlLayersElement) {
+				controlLayersElement.addEventListener('click', function(event) {
+					var toggleLayerHeaderPointer = event.target.closest('.leaflet-layerstree-header-pointer span');
+					if (toggleLayerHeaderPointer) {
+						newLayersListHeight();
+					}
+				});
+			}
+            // Collapsed/Expanded at Start to apply new height
+            setTimeout(function() {
+                toggleLayerControl.click();
+            }, 10);
+            setTimeout(function() {
+                toggleLayerControl.click();
+            }, 10);
+            // Collapsed touch/small screen
+            var isSmallScreen = window.innerWidth < 650;
+            if (isSmallScreen) {
+                setTimeout(function() {
+                    controlLayersElement.classList.remove('leaflet-control-layers-expanded');
+                    isLayersListExpanded = !isLayersListExpanded;
+                }, 500);
+            }  
+        });       
+        setBounds();
+        var i = 0;
+        layer_Miasto_15mdzielnice_5.eachLayer(function(layer) {
+            var context = {
+                feature: layer.feature,
+                variables: {}
+            };
+            layer.bindTooltip((layer.feature.properties['name'] !== null?String('<div style="color: #323232; font-size: 7pt; font-family: \'Open Sans\', sans-serif;">' + layer.feature.properties['name']).replace(/\\n/g, '<br>') + '</div>':''), {permanent: true, offset: [-0, -16], className: 'css_Miasto_15mdzielnice_5'});
+            labels.push(layer);
+            totalMarkers += 1;
+              layer.added = true;
+              addLabel(layer, i);
+              i++;
+        });
+        resetLabels([layer_Miasto_15mdzielnice_5]);
+        map.on("zoomend", function(){
+            resetLabels([layer_Miasto_15mdzielnice_5]);
+        });
+        map.on("layeradd", function(){
+            resetLabels([layer_Miasto_15mdzielnice_5]);
+        });
+        map.on("layerremove", function(){
+            resetLabels([layer_Miasto_15mdzielnice_5]);
+        });
+        </script>        
+    </body>
+</html>
